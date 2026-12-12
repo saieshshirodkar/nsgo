@@ -1,0 +1,55 @@
+name: tmp video flake loop
+
+on:
+  push:
+    branches: [tmp/video-flake-diag]
+
+permissions:
+  contents: read
+
+jobs:
+  loop:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+        load: ['0', '1']
+        runner: [ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - uses: ./.github/actions/apt
+      - name: Audio and ptrace
+        run: |
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=nsgo_test
+          pactl set-default-sink nsgo_test
+          sudo sysctl kernel.yama.ptrace_scope=0
+          if [ "${{ matrix.load }}" = 1 ]; then sudo apt-get install -y stress-ng >/dev/null; fi
+          go tool nsgo test -run '^$' ./internal/platform/linux >/dev/null
+      - name: Loop
+        env:
+          GDK_BACKEND: x11
+          GSK_RENDERER: cairo
+          PULSE_SINK: nsgo_test
+          LOAD: ${{ matrix.load }}
+        run: |
+          fails=0; runs=0
+          end=$((SECONDS + 3600))
+          while [ $SECONDS -lt $end ]; do
+            runs=$((runs+1))
+            if [ "$LOAD" = 1 ]; then stress-ng --cpu "$(nproc)" --io 2 --timeout 200s >/dev/null 2>&1 & fi
+            if ! timeout 240 xvfb-run -a go tool nsgo test -run '^TestVideo' ./internal/platform/linux -- -count=1 -timeout=200s > "out.$runs.txt" 2>&1; then
+              fails=$((fails+1))
+              echo "::group::failure in run $runs"; cat "out.$runs.txt"; echo "::endgroup::"
+            else
+              rm -f "out.$runs.txt"
+            fi
+            if [ "$LOAD" = 1 ]; then pkill -x stress-ng || true; wait; fi
+          done
+          echo "RESULT load=$LOAD runs=$runs fails=$fails"
+          [ "$fails" = 0 ]
