@@ -12,10 +12,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
         load: ['0', '1']
-        runner: [ubuntu-24.04]
-    runs-on: ${{ matrix.runner }}
+    runs-on: cirun-linux--${{ github.run_id }}-${{ matrix.shard }}-${{ matrix.load }}
     timeout-minutes: 80
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,7 +38,7 @@ jobs:
           LOAD: ${{ matrix.load }}
         run: |
           fails=0; runs=0
-          end=$((SECONDS + 3600))
+          end=$((SECONDS + 2700))
           while [ $SECONDS -lt $end ]; do
             runs=$((runs+1))
             if [ "$LOAD" = 1 ]; then stress-ng --cpu "$(nproc)" --io 2 --timeout 200s >/dev/null 2>&1 & fi
